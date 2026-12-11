@@ -62,7 +62,7 @@ dsh plugin --profile web add miaochuan-dsh-plugin
 
 ## 兼容性
 
-- 需要 DeepSeek Harness `>= 0.2.3-alpha.3 < 0.3.0`。DSH 仍是开发者预览，插件 API 可能随版本变；本插件按 0.2.3-alpha.3 的插件 API（`defineTool` / `Config` / bundle 格式）编写，工具已对 miaochuan.shop 实测通过。
+- 需要 DeepSeek Harness `0.2.2-rc.5` 或更新版本（兼容范围覆盖 0.2.2-rc.5、0.2.3-alpha 与 0.3.0-alpha 线）。DSH 仍是开发者预览，插件 API 可能随版本变；本插件按 0.2.3-alpha.3 的插件 API（`defineTool` / `Config` / bundle 格式）编写，工具已对 miaochuan.shop 实测通过。
 - Node.js 22.19+ 或 24+（DSH 的要求）。
 
 ## 许可证
