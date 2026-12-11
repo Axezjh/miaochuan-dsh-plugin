@@ -1,5 +1,5 @@
 {
-    "description": "\u79d2\u7a7fAI \u89c6\u9891\u6362\u88c5 for DeepSeek Harness \u2014 swap the outfit in a video, list garments, check points",
+    "description": "秒穿AI 视频换装 · 图片换装 · 换模特 for DeepSeek Harness — swap outfits in videos and photos, swap the model in a photo, list garments, check points",
     "devDependencies": {
         "@deepseek-ai/cordis": "4.2.0-alpha.2",
         "@deepseek-ai/dsh-tools": "0.2.3-alpha.3",
@@ -36,5 +36,5 @@
         "build": "tsc -p tsconfig.json"
     },
     "type": "module",
-    "version": "1.0.0"
+    "version": "1.1.0"
 }

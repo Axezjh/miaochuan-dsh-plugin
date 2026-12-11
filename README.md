@@ -1,8 +1,8 @@
-# 秒穿AI 视频换装 · DeepSeek Harness 插件
+# 秒穿AI 视频换装 · 图片换装 · 换模特 · DeepSeek Harness 插件
 
 [![Listed on dsh-plugin.org](https://dsh-plugin.org/badges/listed.svg)](https://dsh-plugin.org/plugins/axezhangjh-tech/miaochuan-dsh-plugin)
 
-在 DeepSeek Harness（DSH）里直接用秒穿AI 视频换装：给一段视频，选一件衣服换上，拿回成片。不用重拍，不用抠图。
+在 DeepSeek Harness（DSH）里直接用秒穿AI 换装：给一段视频或一张照片，选一件衣服换上，拿回成片；也可以把穿搭照里的模特换成另一个人，衣服、姿势、背景都不动。不用重拍，不用抠图。
 
 > DSH 插件市场（设置 → 插件市场）由社区 DSH Plugin Hub（dsh-plugin.org）运营，与 DeepSeek AI 无隶属关系。本插件由秒穿AI 官方维护。
 >
@@ -36,24 +36,28 @@ dsh plugin --profile web add miaochuan-dsh-plugin
 
 未填 Key 时工具会直接报错提示，未配置不会扣费。
 
-## 四个工具
+## 六个工具
 
 | 工具 | 说明 |
 | ---- | ---- |
 | `list_garments` | 列出 15 件内置服装（编号、名称、类目、价格、图片链接），可按类目过滤 |
 | `video_tryon` | 提交视频换装，立即返回 `job_id`（异步，不等完成） |
 | `get_tryon_status` | 按 `job_id` 查进度，完成后返回成片链接（24 小时内有效，无需登录） |
+| `image_tryon` | 图片换装：人物照 + 服装（内置编号或自己的服装图），等生成完成，成图存为本地 PNG 并返回路径 |
+| `model_swap` | 换模特：穿搭照 + 新模特照，衣服/姿势/背景不变，只换人，成图存为本地 PNG 并返回路径 |
 | `get_balance` | 查积分余额，以及戏服免费是否已用过 |
 
-典型流程：`list_garments` 按名字找 `garment_id` → `video_tryon` 提交 → `get_tryon_status` 轮询到 completed → 把成片链接给用户。详细用法见 `skills/miaochuan/SKILL.md`。
+典型流程：`list_garments` 按名字找 `garment_id` → `video_tryon` 提交 → `get_tryon_status` 轮询到 completed → 把成片链接给用户。图片换装和换模特是同步的，一次调用直接拿图。详细用法见 `skills/miaochuan/SKILL.md`。
 
 ## 计费与规则
 
 - 视频换装 60 积分/秒（1 积分 = ¥0.01），按视频时长向上取整；15 秒视频 900 积分。
+- 图片换装、换模特 15 积分/张，生成失败全额退回；限时活动期间每个账号首图免费（两种模式共用一个名额，结果里 `free` 为 true 时不扣积分）。
 - 每个账号首次戏服换装免费（神奇女侠、女武神、女雷神、美少女战士、猫女 5 件）。
 - 余额不足时提交会失败，提示先充值（秒穿AI「我的积分」页）。
 - 视频要求：公开链接、MP4、≤15 秒、≤100MB。超过 15 秒的视频先截一段。
-- 实时试衣（打开摄像头秒换上身）和换角色不在插件里，只能在秒穿AI 网页端用。插件只做异步视频换装。
+- 图片要求：公开链接、每张 ≤4MB。
+- 实时试衣（打开摄像头秒换上身）和视频换角色不在插件里，只能在秒穿AI 网页端用。插件做异步视频换装、图片换装和换模特。
 - 带明显版权的形象（如钢铁侠战甲）会被模型方拦截，提交会被拒绝且不扣积分。
 
 ## 兼容性

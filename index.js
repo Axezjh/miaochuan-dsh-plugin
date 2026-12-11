@@ -1,3 +1,12 @@
+// 秒穿AI 换装插件 for DeepSeek Harness.
+// Registers six native tools (list_garments, video_tryon, get_tryon_status,
+// image_tryon, model_swap, get_balance) that call the 秒穿AI backend with
+// the user's API key.
+// Real-time (live camera) try-on is not exposed here: DSH tools are async
+// calls, they cannot hold a live camera session.
+import { writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import Schema from '@deepseek-ai/schemastery';
 export const name = 'miaochuan';
@@ -7,6 +16,7 @@ export const Config = Schema.object({
     baseUrl: Schema.string().default('https://miaochuan.shop'),
 });
 const MAX_VIDEO_BYTES = 100 * 1024 * 1024; // 100 MB, matches /api/jobs
+const MAX_IMAGE_BYTES = 4 * 1024 * 1024; // 4 MB, matches /api/image-tryon
 function getGarments(base) {
     return [
         { id: 'charcoal', name: '标准版型美利奴羊毛针织衫', name_en: 'Merino wool jumper (charcoal)', image: `${base}/demo/cos-charcoal.jpg`, prompt: 'Substitute the current top with a charcoal-black layered-collar merino wool jumper', price: 890, category: '上装' },
@@ -58,16 +68,17 @@ function mp4DurationSeconds(buf) {
     }
     return null;
 }
-async function fetchBytes(url, label, signal) {
-    const res = await fetch(url, { headers: { 'User-Agent': 'miaochuan-dsh-plugin/1.0' }, signal });
+async function fetchBytes(url, label, signal, maxBytes = MAX_VIDEO_BYTES) {
+    const res = await fetch(url, { headers: { 'User-Agent': 'miaochuan-dsh-plugin/1.1' }, signal });
     if (!res.ok)
         throw new Error(`Cannot download ${label} (${url}): HTTP ${res.status}`);
+    const maxMb = Math.round(maxBytes / (1024 * 1024));
     const len = res.headers.get('content-length');
-    if (len && Number(len) > MAX_VIDEO_BYTES)
-        throw new Error(`${label} is larger than 100 MB`);
+    if (len && Number(len) > maxBytes)
+        throw new Error(`${label} is larger than ${maxMb} MB`);
     const buf = Buffer.from(await res.arrayBuffer());
-    if (buf.length > MAX_VIDEO_BYTES)
-        throw new Error(`${label} is larger than 100 MB`);
+    if (buf.length > maxBytes)
+        throw new Error(`${label} is larger than ${maxMb} MB`);
     return { buf, contentType: res.headers.get('content-type') || 'application/octet-stream' };
 }
 export function apply(ctx, config) {
@@ -89,9 +100,46 @@ export function apply(ctx, config) {
             throw new Error(j.error || `Job lookup failed (HTTP ${res.status})`);
         return j;
     }
+    // Image try-on / model swap share one backend endpoint; only the mode
+    // and the meaning of the two photos differ. Generation is synchronous
+    // (usually well under a minute) and the result comes back as a PNG data
+    // URL — far too large to return as tool text, so save it to a local
+    // file and return the path.
+    async function runImageTool(mode, first, second, signal) {
+        const fd = new FormData();
+        fd.append('person', new Blob([first.buf], { type: first.contentType }), 'first.jpg');
+        fd.append('garment', new Blob([second.buf], { type: second.contentType }), 'second.jpg');
+        fd.append('mode', mode);
+        const res = await fetch(`${base}/api/image-tryon`, {
+            method: 'POST',
+            headers: authHeaders(),
+            body: fd,
+            signal,
+        });
+        const j = await res.json().catch(() => ({}));
+        if (!res.ok || !j.image) {
+            throw new Error(`${mode === 'model-swap' ? 'Model swap' : 'Image try-on'} failed (HTTP ${res.status}): ${j.error || 'unknown error'}`);
+        }
+        const b64 = j.image.replace(/^data:image\/[a-z]+;base64,/, '');
+        const fileName = `miaochuan-${mode}-${Date.now()}.png`;
+        let filePath = join(process.cwd(), fileName);
+        try {
+            await writeFile(filePath, Buffer.from(b64, 'base64'));
+        }
+        catch {
+            filePath = join(tmpdir(), fileName);
+            await writeFile(filePath, Buffer.from(b64, 'base64'));
+        }
+        return JSON.stringify({
+            file: filePath,
+            free: j.free === true,
+            points_charged: j.free === true ? 0 : 15,
+            note: 'Finished image saved to the file path above. Show or send that file to the user.',
+        }, null, 2);
+    }
     ctx.tools.register(defineTool({
         name: 'list_garments',
-        description: 'List the built-in garments you can try on with 秒穿AI video try-on. Returns id, Chinese/English name, category, price in CNY (null = no price / costume), and the garment image URL. Pick a garment_id from this list for video_tryon. Filter by category with the optional category argument (e.g. 戏服 for costumes).',
+        description: 'List the built-in garments you can try on with 秒穿AI video or image try-on. Returns id, Chinese/English name, category, price in CNY (null = no price / costume), and the garment image URL. Pick a garment_id from this list for video_tryon or image_tryon. Filter by category with the optional category argument (e.g. 戏服 for costumes).',
         parameters: {
             category: { type: 'string', description: 'Filter by category, e.g. 上装, 连衣裙, 戏服, 配饰' },
         },
@@ -186,6 +234,52 @@ export function apply(ctx, config) {
                 status: st.status,
                 video_url: st.download_url || null,
             }, null, 2);
+        },
+    }));
+    ctx.tools.register(defineTool({
+        name: 'image_tryon',
+        description: 'Try a garment on a person in a still photo with 秒穿AI 图片换装. Give a publicly reachable person photo URL (<= 4 MB) and either a garment_id from list_garments or your own garment_image_url. The person\'s face, hair, pose and background stay unchanged; only the outfit changes. This tool waits for generation (usually well under a minute) and returns the finished image saved as a local PNG file path. Cost: 15 points per image (1 point = 0.01 CNY), refunded in full if generation fails; if the account still has its first-image-free slot, the result\'s free field is true and nothing is charged.',
+        parameters: {
+            person_image_url: { type: 'string', required: true, description: 'Publicly reachable URL of the person photo (<= 4 MB)' },
+            garment_id: { type: 'string', description: 'Built-in garment id from list_garments, e.g. costume-wonder-woman. Use this OR garment_image_url.' },
+            garment_image_url: { type: 'string', description: 'URL of a garment photo to try on (your own image, <= 4 MB). Use this OR garment_id.' },
+        },
+        output: {
+            schema: { type: 'string' },
+            render: (_args, value) => [{ type: 'text', text: value }],
+        },
+        async execute(args, exec) {
+            if (!args.garment_id && !args.garment_image_url) {
+                throw new Error('Missing garment: pass garment_id (from list_garments) or garment_image_url.');
+            }
+            let garmentUrl = args.garment_image_url || '';
+            if (args.garment_id) {
+                const garment = garments.find((g) => g.id === args.garment_id);
+                if (!garment) {
+                    throw new Error(`Unknown garment_id "${args.garment_id}". Call list_garments to see the available ids.`);
+                }
+                garmentUrl = garment.image;
+            }
+            const person = await fetchBytes(args.person_image_url, 'person photo', exec.signal, MAX_IMAGE_BYTES);
+            const garment = await fetchBytes(garmentUrl, 'garment image', exec.signal, MAX_IMAGE_BYTES);
+            return runImageTool('tryon', person, garment, exec.signal);
+        },
+    }));
+    ctx.tools.register(defineTool({
+        name: 'model_swap',
+        description: 'Replace the model in a fashion photo with a different person, with 秒穿AI 换模特. Give look_image_url (the photo whose outfit, pose and background to keep) and model_image_url (a photo of the new model); both publicly reachable and <= 4 MB. The outfit, pose and background stay unchanged; the face, hairstyle, skin tone and body shape come from the new model photo. This tool waits for generation (usually well under a minute) and returns the finished image saved as a local PNG file path. Cost: 15 points per image (1 point = 0.01 CNY), refunded in full if generation fails; if the account still has its first-image-free slot, the result\'s free field is true and nothing is charged.',
+        parameters: {
+            look_image_url: { type: 'string', required: true, description: 'Publicly reachable URL of the look photo — outfit/pose/background to keep (<= 4 MB)' },
+            model_image_url: { type: 'string', required: true, description: 'Publicly reachable URL of the new model photo (<= 4 MB)' },
+        },
+        output: {
+            schema: { type: 'string' },
+            render: (_args, value) => [{ type: 'text', text: value }],
+        },
+        async execute(args, exec) {
+            const look = await fetchBytes(args.look_image_url, 'look photo', exec.signal, MAX_IMAGE_BYTES);
+            const model = await fetchBytes(args.model_image_url, 'model photo', exec.signal, MAX_IMAGE_BYTES);
+            return runImageTool('model-swap', look, model, exec.signal);
         },
     }));
     ctx.tools.register(defineTool({
