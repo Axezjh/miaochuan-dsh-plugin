@@ -25,6 +25,11 @@
         "LICENSE"
     ],
     "license": "SEE LICENSE IN LICENSE",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/axezhangjh-tech/miaochuan-dsh-plugin.git"
+    },
+    "homepage": "https://github.com/axezhangjh-tech/miaochuan-dsh-plugin",
     "main": "index.js",
     "name": "miaochuan-dsh-plugin",
     "peerDependencies": {
@@ -36,5 +41,5 @@
         "build": "tsc -p tsconfig.json"
     },
     "type": "module",
-    "version": "1.1.1"
+    "version": "1.1.2"
 }
